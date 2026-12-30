@@ -313,8 +313,13 @@
                 <span class="text-base font-bold text-slate-900">대학 목록</span>
                 <span id="resultCountBadge" class="bg-navy-950 text-gold-400 text-xs font-extrabold px-2.5 py-0.5 rounded-full">8개</span>
             </div>
-            <div class="text-xs text-slate-500 hidden sm:block">
-                <i class="fa-solid fa-circle-info mr-1 text-slate-400"></i>대학 카드의 <span class="font-bold text-slate-700">[전형 선택]</span> 버튼을 통해 등급컷을 확인하세요.
+            <div class="flex items-center gap-3">
+                <div id="viewHint" class="text-xs text-slate-500 hidden sm:block"></div>
+                <!-- 목록 보기 방식 (간단히 / 자세히) -->
+                <div class="flex shrink-0 bg-slate-200 rounded-lg p-0.5 text-xs font-bold" role="group" aria-label="목록 보기 방식">
+                    <button type="button" id="viewBtnCompact" onclick="setListView('compact')" class="px-3 py-1.5 rounded-md transition">간단히</button>
+                    <button type="button" id="viewBtnDetail" onclick="setListView('detail')" class="px-3 py-1.5 rounded-md transition">자세히</button>
+                </div>
             </div>
         </div>
 
@@ -2398,6 +2403,7 @@
         let isAdminLoggedIn = false;
         let currentDetailUnivId = null;
         let myGrade = null;
+        let listView = 'compact'; // 목록 보기 방식: compact(간단히) / detail(자세히)
 
         // Safe Storage Helpers (Handles Sandbox iFrame restrictions gracefully)
         function getSafeStorage(type, key) {
@@ -2434,6 +2440,7 @@
             if (!isLocalFile && !wantsAdmin) {
                 document.getElementById('adminLoginBtn').classList.add('hidden');
             }
+            if (getSafeStorage('local', 'bakery_list_view') === 'detail') listView = 'detail';
             renderRegionTabs();
             applyFilters();
         };
@@ -2988,6 +2995,64 @@
             applyFilters();
         }
 
+        // 목록 보기 방식 전환 (간단히 / 자세히)
+        function setListView(v) {
+            listView = v;
+            setSafeStorage('local', 'bakery_list_view', v);
+            applyFilters();
+        }
+        function updateListViewUI() {
+            const compact = listView === 'compact';
+            document.getElementById('universityGrid').className = compact
+                ? 'grid grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-3'
+                : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6';
+            [['viewBtnCompact', compact], ['viewBtnDetail', !compact]].forEach(([id, on]) => {
+                const btn = document.getElementById(id);
+                btn.className = 'px-3 py-1.5 rounded-md transition ' + (on ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800');
+                btn.setAttribute('aria-pressed', on);
+            });
+            document.getElementById('viewHint').textContent = compact
+                ? '학교를 누르면 상세정보가 열려요.'
+                : '전형 버튼을 누르면 전형별 등급컷을 볼 수 있어요.';
+        }
+
+        // 간단히 보기: 학교 이름 중심의 작은 칸
+        function compactCardHtml(item) {
+            const g = getSortGuideline(item); // 정렬 기준과 같은 전형의 등급을 표시
+            const label = is4yr(item) ? '수시' : '1차';
+            let grade = '';
+            if (g && isNum(g.grade1Avg)) grade = `${label} 평균 <b class="text-amber-600">${fmtGrade(g.grade1Avg)}</b>`;
+            else if (g && isNum(g.grade1Min)) grade = `${label} 최저 <b class="text-slate-800">${fmtGrade(g.grade1Min)}</b>`;
+            else grade = '<span class="text-slate-400">등급 미공개</span>';
+            const bestJ = bestJudgeForCollege(item);
+            const isChecked = selectedCompareIds.includes(item.id);
+            return `
+                <div class="relative bg-white rounded-xl border border-slate-200 shadow-sm hover:border-slate-400 hover:shadow-md transition flex flex-col">
+                    <button type="button" onclick="openDetailModal(${item.id})" class="flex-1 flex flex-col justify-start w-full text-left px-3 pt-2.5 sm:px-4 sm:pt-3 ${isAdminLoggedIn ? 'pb-1' : 'pb-9 sm:pb-3'} rounded-xl">
+                        <span class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 ${isAdminLoggedIn ? '' : 'sm:pr-16'}">
+                            <span class="text-[15px] sm:text-lg font-extrabold text-slate-900 leading-snug break-keep">${item.name}</span>
+                            ${judgeBadge(bestJ, true)}
+                        </span>
+                        <span class="block text-xs font-medium text-slate-600 break-keep">${item.dept}</span>
+                        <span class="flex flex-wrap gap-x-2.5 text-xs text-slate-500 mt-1">
+                            <span class="whitespace-nowrap">${item.region || '지역 확인 필요'}</span>
+                            <span class="whitespace-nowrap">${item.degree || '2년제'}</span>
+                            <span class="whitespace-nowrap">통학 ${fmtCommute(item.commuteMinutes)}</span>
+                            <span class="whitespace-nowrap">${grade}</span>
+                        </span>
+                    </button>
+                    ${isAdminLoggedIn ? `
+                        <div class="flex gap-1 px-3 pb-2.5 sm:px-4">
+                            <button type="button" onclick="openUniversityFormModal(${item.id})" class="bg-navy-900 text-white text-[11px] px-2.5 py-1 rounded font-bold hover:bg-navy-950">수정</button>
+                            <button type="button" onclick="deleteUniversity(${item.id})" class="bg-rose-600 text-white text-[11px] px-2.5 py-1 rounded font-bold hover:bg-rose-700">삭제</button>
+                        </div>` : `
+                        <label class="absolute left-1 bottom-0.5 sm:left-auto sm:bottom-auto sm:right-2 sm:top-2 flex items-center gap-1.5 px-2 py-1.5 text-xs text-slate-500 cursor-pointer select-none">
+                            <input type="checkbox" onchange="toggleCompare(${item.id})" ${isChecked ? 'checked' : ''} class="w-3.5 h-3.5">
+                            <span>비교</span>
+                        </label>`}
+                </div>`;
+        }
+
         // Render Grid Cards
         function renderCards(data) {
             const grid = document.getElementById('universityGrid');
@@ -2995,6 +3060,7 @@
             if (!grid) return;
 
             grid.innerHTML = '';
+            updateListViewUI();
             document.getElementById('resultCountBadge').innerText = `${data.length}개`;
 
             if (data.length === 0) {
@@ -3002,6 +3068,11 @@
                 return;
             } else {
                 emptyState.classList.add('hidden');
+            }
+
+            if (listView === 'compact') {
+                grid.innerHTML = data.map(compactCardHtml).join('');
+                return;
             }
 
             data.forEach(item => {
